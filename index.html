@@ -1,6 +1,664 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mainframe Sentinel — AI Log Monitoring Demo</title>
+<style>
+  :root{
+    --bg:#0b0f10;
+    --panel:#11181a;
+    --panel2:#0e1416;
+    --line:#1f2b2e;
+    --text:#d8e3e3;
+    --dim:#7d9494;
+    --amber:#ffb454;
+    --green:#56e39f;
+    --red:#ff5d5d;
+    --yellow:#f5d76e;
+    --accent:#3ee6c5;
+    --mono:'IBM Plex Mono','Courier New',monospace;
+    --sans:'IBM Plex Sans',Arial,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--sans);
+    font-size:14px;
+  }
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+ 
+  header{
+    border-bottom:1px solid var(--line);
+    padding:14px 20px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:12px;
+    background:linear-gradient(180deg,#0e1517,#0b0f10);
+  }
+  .brand{display:flex;align-items:center;gap:10px;}
+  .brand .dot{
+    width:10px;height:10px;border-radius:50%;
+    background:var(--accent);
+    box-shadow:0 0 10px var(--accent);
+    animation:pulse 2s infinite;
+  }
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+  .brand h1{
+    font-family:var(--mono);
+    font-size:16px;
+    margin:0;
+    letter-spacing:1px;
+    font-weight:600;
+  }
+  .brand span{color:var(--dim); font-size:12px; font-family:var(--mono);}
+ 
+  .controls{display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
+  .controls label{
+    font-family:var(--mono); font-size:12px; color:var(--dim);
+    border:1px solid var(--line); padding:6px 10px; border-radius:4px;
+    cursor:pointer; display:flex; align-items:center; gap:6px;
+    transition:.15s;
+  }
+  .controls label:hover{border-color:var(--accent); color:var(--accent);}
+  .controls input[type=file]{display:none;}
+  button{
+    font-family:var(--mono); font-size:12px;
+    background:var(--panel2); color:var(--text);
+    border:1px solid var(--line); border-radius:4px;
+    padding:6px 12px; cursor:pointer; transition:.15s;
+  }
+  button:hover{border-color:var(--accent); color:var(--accent);}
+  button:disabled{opacity:.35; cursor:not-allowed;}
+  select{
+    font-family:var(--mono); font-size:12px;
+    background:var(--panel2); color:var(--text);
+    border:1px solid var(--line); border-radius:4px;
+    padding:6px 8px;
+  }
+  .status-pill{
+    font-family:var(--mono); font-size:11px;
+    padding:4px 10px; border-radius:20px;
+    border:1px solid var(--line); color:var(--dim);
+  }
+  .status-pill.live{color:var(--green); border-color:var(--green);}
+ 
+  main{
+    display:grid;
+    grid-template-columns: 1.3fr 1.1fr 1fr;
+    gap:1px;
+    background:var(--line);
+    height: calc(100vh - 130px);
+    min-height:560px;
+  }
+  .panel{
+    background:var(--panel);
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+  }
+  .panel-head{
+    padding:10px 14px;
+    border-bottom:1px solid var(--line);
+    font-family:var(--mono);
+    font-size:12px;
+    text-transform:uppercase;
+    letter-spacing:1.5px;
+    color:var(--dim);
+    display:flex; justify-content:space-between; align-items:center;
+  }
+  .panel-head .count{
+    background:var(--panel2); color:var(--accent);
+    border-radius:10px; padding:1px 8px; font-size:11px;
+  }
+  .panel-body{
+    flex:1; overflow-y:auto; padding:10px 14px;
+  }
+  .panel-body::-webkit-scrollbar{width:8px;}
+  .panel-body::-webkit-scrollbar-thumb{background:var(--line); border-radius:4px;}
+ 
+  /* Log stream */
+  .logline{
+    font-family:var(--mono); font-size:11.5px; line-height:1.6;
+    white-space:pre-wrap; word-break:break-all;
+    color:var(--dim);
+    padding:1px 0;
+    border-left:2px solid transparent;
+    padding-left:8px;
+    animation:fadein .25s ease-out;
+  }
+  @keyframes fadein{from{opacity:0; transform:translateY(-2px);} to{opacity:1; transform:translateY(0);}}
+  .logline.warn{color:var(--yellow); border-left-color:var(--yellow);}
+  .logline.crit{color:var(--red); border-left-color:var(--red); font-weight:600;}
+ 
+  /* Detection cards */
+  .card{
+    background:var(--panel2);
+    border:1px solid var(--line);
+    border-radius:6px;
+    padding:12px 14px;
+    margin-bottom:10px;
+    animation:slidein .35s ease-out;
+    border-left:3px solid var(--dim);
+  }
+  @keyframes slidein{from{opacity:0; transform:translateX(8px);} to{opacity:1; transform:translateX(0);}}
+  .card.crit{border-left-color:var(--red);}
+  .card.warn{border-left-color:var(--yellow);}
+  .card.pattern{border-left-color:var(--accent); background:#0d1f1c;}
+  .card-top{display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;}
+  .msgid{font-family:var(--mono); font-weight:700; font-size:13px;}
+  .crit .msgid{color:var(--red);}
+  .warn .msgid{color:var(--yellow);}
+  .pattern .msgid{color:var(--accent);}
+  .badge{
+    font-family:var(--mono); font-size:10px; padding:2px 8px; border-radius:3px;
+    text-transform:uppercase; letter-spacing:1px;
+  }
+  .badge.crit{background:rgba(255,93,93,.15); color:var(--red);}
+  .badge.warn{background:rgba(245,215,110,.15); color:var(--yellow);}
+  .badge.pattern{background:rgba(62,230,197,.15); color:var(--accent);}
+  .card .desc{font-size:12.5px; margin:4px 0; color:var(--text);}
+  .card .meta{font-family:var(--mono); font-size:10.5px; color:var(--dim); margin-top:6px;}
+  .card .resolution{
+    margin-top:8px; padding-top:8px; border-top:1px dashed var(--line);
+    font-size:12px;
+  }
+  .card .resolution ul{margin:4px 0 0 0; padding-left:18px;}
+  .card .resolution li{margin-bottom:2px; color:var(--dim);}
+  .progress{
+    font-family:var(--mono); font-size:10px; color:var(--accent);
+    margin-top:6px;
+  }
+ 
+  /* Inbox */
+  .email-card{
+    background:var(--panel2); border:1px solid var(--line); border-radius:6px;
+    padding:12px 14px; margin-bottom:10px; animation:slidein .35s ease-out;
+  }
+  .email-card .row{font-size:12px; margin-bottom:3px;}
+  .email-card .row b{color:var(--dim); font-family:var(--mono); font-size:10.5px; text-transform:uppercase; letter-spacing:1px; display:inline-block; width:60px;}
+  .email-card .subject{font-weight:700; color:var(--text); margin:6px 0;}
+  .email-card .body-text{font-size:12px; color:var(--dim); white-space:pre-wrap; line-height:1.5;}
+ 
+  /* Tabs */
+  .tabs{display:flex; border-bottom:1px solid var(--line);}
+  .tab{
+    flex:1; text-align:center; padding:10px; font-family:var(--mono); font-size:11px;
+    text-transform:uppercase; letter-spacing:1px; color:var(--dim); cursor:pointer;
+    border-bottom:2px solid transparent;
+  }
+  .tab.active{color:var(--accent); border-bottom-color:var(--accent);}
+  .tabcontent{display:none; flex:1; overflow-y:auto; padding:10px 14px;}
+  .tabcontent.active{display:block;}
+ 
+  /* audit table */
+  table{width:100%; border-collapse:collapse; font-family:var(--mono); font-size:11px;}
+  th,td{text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); vertical-align:top;}
+  th{color:var(--dim); font-weight:500; text-transform:uppercase; font-size:10px; letter-spacing:1px;}
+ 
+  /* stats bar */
+  .stats{
+    display:flex; gap:0; border-top:1px solid var(--line);
+    background:var(--panel2);
+  }
+  .stat{
+    flex:1; text-align:center; padding:10px; border-right:1px solid var(--line);
+  }
+  .stat:last-child{border-right:none;}
+  .stat .num{font-family:var(--mono); font-size:22px; font-weight:600; color:var(--accent);}
+  .stat .num.red{color:var(--red);}
+  .stat .num.yellow{color:var(--yellow);}
+  .stat .label{font-size:10px; color:var(--dim); text-transform:uppercase; letter-spacing:1.5px; margin-top:2px;}
+ 
+  .empty{color:var(--dim); font-family:var(--mono); font-size:12px; text-align:center; padding:30px 10px;}
+ 
+  .source-info{
+    font-family:var(--mono); font-size:11px; color:var(--dim);
+    padding:8px 14px; border-bottom:1px solid var(--line); background:var(--panel2);
+  }
+  .source-info b{color:var(--accent);}
+</style>
+</head>
 <body>
-<h1>Hello</h1>
+ 
+<header>
+  <div class="brand">
+    <div class="dot"></div>
+    <h1>MAINFRAME SENTINEL</h1>
+    <span>AI-driven log monitoring &amp; auto-resolution — demo</span>
+  </div>
+  <div class="controls">
+    <label for="fileInput">📁 Load log file
+      <input type="file" id="fileInput" accept=".txt,.log">
+    </label>
+    <select id="speedSelect">
+      <option value="400">1x</option>
+      <option value="80" selected>10x</option>
+      <option value="15">50x</option>
+      <option value="0">Max speed</option>
+    </select>
+    <button id="playBtn" disabled>▶ Play</button>
+    <button id="resetBtn" disabled>⟲ Reset</button>
+    <span class="status-pill" id="statusPill">No file loaded</span>
+  </div>
+</header>
+ 
+<div class="source-info" id="sourceInfo">
+  Load any SDSF / SYSLOG text export above. The file will be replayed line-by-line on a timer to simulate a live console feed — detection, routing and email logic run in real time on each line as it "arrives."
+</div>
+ 
+<main>
+  <div class="panel">
+    <div class="panel-head">Live Log Stream <span class="count" id="lineCount">0</span></div>
+    <div class="panel-body" id="logStream">
+      <div class="empty">Load a log file and press Play to begin streaming.</div>
+    </div>
+  </div>
+ 
+  <div class="panel">
+    <div class="panel-head">Detection &amp; Routing <span class="count" id="detectCount">0</span></div>
+    <div class="panel-body" id="detectFeed">
+      <div class="empty">Detected issues will appear here as they're identified and routed.</div>
+    </div>
+  </div>
+ 
+  <div class="panel">
+    <div class="tabs">
+      <div class="tab active" data-tab="inbox">Inbox <span id="inboxCount">(0)</span></div>
+      <div class="tab" data-tab="patterns">Patterns <span id="patternCount">(0)</span></div>
+      <div class="tab" data-tab="audit">Audit Trail</div>
+    </div>
+    <div class="tabcontent active" id="tab-inbox">
+      <div class="empty">Emails triggered by detected issues will appear here.</div>
+    </div>
+    <div class="tabcontent" id="tab-patterns">
+      <div class="empty">Recurring-pattern escalations will appear here.</div>
+    </div>
+    <div class="tabcontent" id="tab-audit">
+      <table>
+        <thead><tr><th>Time</th><th>Msg ID</th><th>Severity</th><th>Action</th></tr></thead>
+        <tbody id="auditBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+ 
+<div class="stats">
+  <div class="stat"><div class="num" id="statLines">0</div><div class="label">Lines processed</div></div>
+  <div class="stat"><div class="num red" id="statErrors">0</div><div class="label">Errors detected</div></div>
+  <div class="stat"><div class="num yellow" id="statWarnings">0</div><div class="label">Warnings detected</div></div>
+  <div class="stat"><div class="num" id="statEmails">0</div><div class="label">Emails triggered</div></div>
+  <div class="stat"><div class="num" id="statPatterns">0</div><div class="label">Patterns flagged</div></div>
+</div>
+ 
+<script>
+/* ============== RULEBOOK ==============
+   Each rule: regex to match a line, severity, team, plain-English description, resolution steps.
+   This is the "deterministic layer" — message-ID based, matches IBM message catalog conventions.
+*/
+const RULEBOOK = [
+  {
+    id: 'IOS102I',
+    regex: /IOS102I DEVICE (\w+) BOXED,\s*PERMANENT ERROR, NO PATHS/,
+    severity: 'crit',
+    team: 'Storage / Hardware Team',
+    describe: m => `Device ${m[1]} has been boxed by the system due to a permanent I/O error — no remaining paths to the device.`,
+    resolution: [
+      'Check physical/SAN connectivity and cabling for device ' ,
+      'Verify channel path status with D M=DEV(device) command',
+      'Engage hardware vendor if path failure persists after reconfiguration',
+      'Vary device offline/online once path is restored: V device,OFFLINE / ONLINE'
+    ]
+  },
+  {
+    id: 'IOS444I',
+    regex: /IOS444I DYNAMIC PATHING NOT OPERATIONAL ON DEVICE (\w+)/,
+    severity: 'warn',
+    team: 'Storage / Hardware Team',
+    describe: m => `Dynamic Channel Path Management is not operational for device ${m[1]} — likely related to the path failure on this device.`,
+    resolution: [
+      'Correlate with IOS102I for the same device ID',
+      'Confirm DCM eligibility and channel configuration in HCD',
+      'Re-check after path restoration'
+    ]
+  },
+  {
+    id: 'IXL013I',
+    regex: /IXL013I IXLCONN REQUEST FOR STRUCTURE (\S+) FAILED/,
+    severity: 'crit',
+    team: 'Sysplex / Coupling Facility Team',
+    describe: m => `Connection request to coupling facility structure ${m[1]} failed.`,
+    resolution: [
+      'Check Coupling Facility availability and CFRM policy status',
+      'Review structure size/definition in CFRM policy for ' + 'the affected structure',
+      'Verify CF link connectivity (D CF command)',
+      'If repeated across structures, treat as CF-wide connectivity issue — escalate immediately'
+    ]
+  },
+  {
+    id: 'IWM049I',
+    regex: /IWM049I STRUCTURE\((\S+)\), CONNECT FAILED, RC = (\w+)/,
+    severity: 'crit',
+    team: 'WLM / Sysplex Team',
+    describe: m => `WLM structure ${m[1]} connect failed with return code ${m[2]} — WLM multisystem enclave management may be degraded.`,
+    resolution: [
+      'Cross-check Coupling Facility structure status (related to IXL013I)',
+      'Review WLM policy and CFRM structure definitions',
+      'Restart WLM address space if condition persists after CF recovery'
+    ]
+  },
+  {
+    id: 'EPW0205I',
+    regex: /EPW0205I EPWFFST: LOAD FAILED FOR (\S+)/,
+    severity: 'warn',
+    team: 'Systems Programming Team',
+    describe: m => `First Failure Support Technology module load failed for ${m[1]} — diagnostic capture for this component is degraded.`,
+    resolution: [
+      'Verify module ' + 'is present in the correct STEPLIB/LINKLIST',
+      'Check APF authorization of the load library',
+      'Re-IPL or restart the owning subsystem if diagnostics are required urgently'
+    ]
+  },
+  {
+    id: 'IEC982I',
+    regex: /IEC982I ENHANCED DATA INTEGRITY DATA SET NAME TABLE WAS DISABLED/,
+    severity: 'warn',
+    team: 'Storage / Data Integrity Team',
+    describe: () => `Enhanced Data Integrity (EDI) data set name table has been disabled — EDI protections are not active for configured data sets.`,
+    resolution: [
+      'Review IGDSMSxx PARMLIB member EDI settings',
+      'Confirm whether this is intentional for this LPAR',
+      'Re-enable EDI table if required by data integrity policy'
+    ]
+  },
+  {
+    id: 'ANTC8409I',
+    regex: /ANTC8409I CLUSTERING FOR CLUSTER\((\S+)\) CURRENTLY DISABLED/,
+    severity: 'info',
+    team: 'Storage Management Team',
+    describe: m => `SMS clustering for cluster ${m[1]} is currently disabled.`,
+    resolution: [
+      'Confirm intended SMS configuration for this LPAR',
+      'No action needed if clustering is intentionally disabled'
+    ]
+  },
+];
+ 
+/* ============== STATE ============== */
+let logLines = [];
+let currentIndex = 0;
+let timer = null;
+let stats = { lines:0, errors:0, warnings:0, emails:0, patterns:0 };
+let occurrenceTracker = {}; // ruleId -> [{time, line}]
+ 
+/* ============== DOM REFS ============== */
+const fileInput = document.getElementById('fileInput');
+const playBtn = document.getElementById('playBtn');
+const resetBtn = document.getElementById('resetBtn');
+const speedSelect = document.getElementById('speedSelect');
+const statusPill = document.getElementById('statusPill');
+const logStream = document.getElementById('logStream');
+const detectFeed = document.getElementById('detectFeed');
+const auditBody = document.getElementById('auditBody');
+const sourceInfo = document.getElementById('sourceInfo');
+ 
+/* ============== FILE LOADING ============== */
+fileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const text = ev.target.result;
+    logLines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+    currentIndex = 0;
+    stats = { lines:0, errors:0, warnings:0, emails:0, patterns:0 };
+    occurrenceTracker = {};
+    updateStats();
+    logStream.innerHTML = '';
+    detectFeed.innerHTML = '<div class="empty">Detected issues will appear here as they\'re identified and routed.</div>';
+    document.getElementById('tab-inbox').innerHTML = '<div class="empty">Emails triggered by detected issues will appear here.</div>';
+    document.getElementById('tab-patterns').innerHTML = '<div class="empty">Recurring-pattern escalations will appear here.</div>';
+    auditBody.innerHTML = '';
+    document.getElementById('inboxCount').textContent = '(0)';
+    document.getElementById('patternCount').textContent = '(0)';
+    document.getElementById('lineCount').textContent = '0';
+    document.getElementById('detectCount').textContent = '0';
+ 
+    statusPill.textContent = `Loaded: ${file.name} (${logLines.length} lines)`;
+    statusPill.classList.remove('live');
+    playBtn.disabled = false;
+    resetBtn.disabled = false;
+    sourceInfo.innerHTML = `Source file: <b>${file.name}</b> — ${logLines.length} lines ready to stream. Press Play to begin real-time replay.`;
+  };
+  reader.readAsText(file);
+});
+ 
+/* ============== PLAYBACK ============== */
+playBtn.addEventListener('click', () => {
+  if (timer) {
+    pause();
+  } else {
+    play();
+  }
+});
+ 
+resetBtn.addEventListener('click', () => {
+  pause();
+  currentIndex = 0;
+  stats = { lines:0, errors:0, warnings:0, emails:0, patterns:0 };
+  occurrenceTracker = {};
+  updateStats();
+  logStream.innerHTML = '<div class="empty">Press Play to begin streaming.</div>';
+  detectFeed.innerHTML = '<div class="empty">Detected issues will appear here as they\'re identified and routed.</div>';
+  document.getElementById('tab-inbox').innerHTML = '<div class="empty">Emails triggered by detected issues will appear here.</div>';
+  document.getElementById('tab-patterns').innerHTML = '<div class="empty">Recurring-pattern escalations will appear here.</div>';
+  auditBody.innerHTML = '';
+  document.getElementById('inboxCount').textContent = '(0)';
+  document.getElementById('patternCount').textContent = '(0)';
+  document.getElementById('lineCount').textContent = '0';
+  document.getElementById('detectCount').textContent = '0';
+  statusPill.textContent = 'Reset — ready to play';
+  statusPill.classList.remove('live');
+  playBtn.textContent = '▶ Play';
+});
+ 
+function play(){
+  if (currentIndex >= logLines.length) return;
+  statusPill.textContent = 'LIVE — streaming';
+  statusPill.classList.add('live');
+  playBtn.textContent = '⏸ Pause';
+  step();
+}
+ 
+function pause(){
+  clearTimeout(timer);
+  timer = null;
+  playBtn.textContent = '▶ Play';
+  if (currentIndex < logLines.length){
+    statusPill.textContent = 'Paused';
+    statusPill.classList.remove('live');
+  }
+}
+ 
+function step(){
+  if (currentIndex >= logLines.length){
+    statusPill.textContent = 'Stream complete';
+    statusPill.classList.remove('live');
+    playBtn.textContent = '▶ Play';
+    timer = null;
+    return;
+  }
+  const line = logLines[currentIndex];
+  processLine(line, currentIndex);
+  currentIndex++;
+  const delay = parseInt(speedSelect.value, 10);
+  if (delay === 0){
+    timer = setTimeout(step, 0);
+  } else {
+    timer = setTimeout(step, delay);
+  }
+}
+ 
+/* ============== LINE PROCESSING ============== */
+function processLine(line, idx){
+  stats.lines++;
+  document.getElementById('lineCount').textContent = stats.lines;
+ 
+  let matchedRule = null, matchResult = null;
+  for (const rule of RULEBOOK){
+    const m = line.match(rule.regex);
+    if (m){ matchedRule = rule; matchResult = m; break; }
+  }
+ 
+  // render log line
+  const div = document.createElement('div');
+  div.className = 'logline' + (matchedRule ? (matchedRule.severity === 'crit' ? ' crit' : matchedRule.severity === 'warn' ? ' warn' : '') : '');
+  div.textContent = line.length > 220 ? line.slice(0,220) + '…' : line;
+  if (logStream.querySelector('.empty')) logStream.innerHTML = '';
+  logStream.appendChild(div);
+  logStream.scrollTop = logStream.scrollHeight;
+  // cap dom nodes
+  while(logStream.children.length > 400) logStream.removeChild(logStream.firstChild);
+ 
+  if (!matchedRule) return;
+ 
+  if (matchedRule.severity === 'crit') stats.errors++;
+  else if (matchedRule.severity === 'warn') stats.warnings++;
+  updateStats();
+  document.getElementById('detectCount').textContent = stats.errors + stats.warnings;
+ 
+  const desc = matchedRule.describe(matchResult);
+  const timeMatch = line.match(/(\d{2}:\d{2}:\d{2}\.\d{2})/);
+  const timeStr = timeMatch ? timeMatch[1] : '--:--:--';
+ 
+  renderDetectionCard(matchedRule, desc, timeStr);
+  triggerEmail(matchedRule, desc, timeStr);
+  addAuditRow(timeStr, matchedRule.id, matchedRule.severity, `Routed to ${matchedRule.team}`);
+ 
+  // pattern detection
+  if (!occurrenceTracker[matchedRule.id]) occurrenceTracker[matchedRule.id] = [];
+  occurrenceTracker[matchedRule.id].push({ time: timeStr, idx });
+  if (occurrenceTracker[matchedRule.id].length === 2){
+    stats.patterns++;
+    updateStats();
+    renderPatternAlert(matchedRule, occurrenceTracker[matchedRule.id]);
+    addAuditRow(timeStr, matchedRule.id, 'pattern', `Recurring pattern escalation → ${matchedRule.team} lead`);
+  }
+}
+ 
+/* ============== RENDERING ============== */
+function renderDetectionCard(rule, desc, timeStr){
+  if (detectFeed.querySelector('.empty')) detectFeed.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'card ' + rule.severity;
+  card.innerHTML = `
+    <div class="card-top">
+      <span class="msgid">${rule.id}</span>
+      <span class="badge ${rule.severity}">${rule.severity === 'crit' ? 'Critical' : rule.severity === 'warn' ? 'Warning' : 'Info'}</span>
+    </div>
+    <div class="desc">${desc}</div>
+    <div class="meta">⏱ ${timeStr} &nbsp;→&nbsp; routed to <b>${rule.team}</b></div>
+    <div class="resolution">
+      <b style="font-family:var(--mono); font-size:10.5px; color:var(--dim); text-transform:uppercase; letter-spacing:1px;">Recommended resolution</b>
+      <ul>${rule.resolution.map(r => `<li>${r}</li>`).join('')}</ul>
+    </div>
+    <div class="progress">✓ Detected → ✓ Matched rulebook → ✓ Routed → ✓ Email dispatched</div>
+  `;
+  detectFeed.insertBefore(card, detectFeed.firstChild);
+  while(detectFeed.children.length > 60) detectFeed.removeChild(detectFeed.lastChild);
+}
+ 
+function triggerEmail(rule, desc, timeStr){
+  stats.emails++;
+  document.getElementById('statEmails').textContent = stats.emails;
+  document.getElementById('inboxCount').textContent = `(${stats.emails})`;
+  const tab = document.getElementById('tab-inbox');
+  if (tab.querySelector('.empty')) tab.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'email-card';
+  card.innerHTML = `
+    <div class="row"><b>To</b> ${rule.team.toLowerCase().replace(/ \/ | /g,'-')}@yourcompany.com</div>
+    <div class="row"><b>From</b> mainframe-sentinel@yourcompany.com</div>
+    <div class="row"><b>Time</b> ${timeStr} (sim)</div>
+    <div class="subject">[${rule.severity === 'crit' ? 'CRITICAL' : 'WARNING'}] ${rule.id} detected — action required</div>
+    <div class="body-text">${desc}
+ 
+Recommended resolution:
+${rule.resolution.map((r,i) => `${i+1}. ${r}`).join('\n')}
+ 
+— Auto-generated by Mainframe Sentinel</div>
+  `;
+  tab.insertBefore(card, tab.firstChild);
+  while(tab.children.length > 60) tab.removeChild(tab.lastChild);
+}
+ 
+function renderPatternAlert(rule, occurrences){
+  document.getElementById('patternCount').textContent = `(${stats.patterns})`;
+  document.getElementById('statPatterns').textContent = stats.patterns;
+  const tab = document.getElementById('tab-patterns');
+  if (tab.querySelector('.empty')) tab.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'card pattern';
+  card.innerHTML = `
+    <div class="card-top">
+      <span class="msgid">${rule.id} — recurring</span>
+      <span class="badge pattern">Pattern</span>
+    </div>
+    <div class="desc">${rule.id} has now occurred ${occurrences.length} times (at ${occurrences.map(o=>o.time).join(', ')}). This may indicate a systemic issue rather than an isolated event.</div>
+    <div class="meta">Escalated to <b>${rule.team} lead</b> — recommend immediate triage of underlying component.</div>
+  `;
+  tab.insertBefore(card, tab.firstChild);
+ 
+  // also fire an escalation email
+  stats.emails++;
+  document.getElementById('statEmails').textContent = stats.emails;
+  document.getElementById('inboxCount').textContent = `(${stats.emails})`;
+  const inboxTab = document.getElementById('tab-inbox');
+  if (inboxTab.querySelector('.empty')) inboxTab.innerHTML = '';
+  const ecard = document.createElement('div');
+  ecard.className = 'email-card';
+  ecard.style.borderLeft = '3px solid var(--accent)';
+  ecard.innerHTML = `
+    <div class="row"><b>To</b> ${rule.team.toLowerCase().replace(/ \/ | /g,'-')}-lead@yourcompany.com</div>
+    <div class="row"><b>From</b> mainframe-sentinel@yourcompany.com</div>
+    <div class="subject">[ESCALATION] ${rule.id} — recurring pattern detected (${occurrences.length}x)</div>
+    <div class="body-text">${rule.id} has occurred ${occurrences.length} times at ${occurrences.map(o=>o.time).join(', ')}.
+ 
+This pattern suggests a systemic issue. Immediate investigation recommended.
+ 
+— Auto-generated by Mainframe Sentinel</div>
+  `;
+  inboxTab.insertBefore(ecard, inboxTab.firstChild);
+}
+ 
+function addAuditRow(time, id, severity, action){
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${time}</td><td>${id}</td><td>${severity}</td><td>${action}</td>`;
+  auditBody.insertBefore(tr, auditBody.firstChild);
+}
+ 
+function updateStats(){
+  document.getElementById('statLines').textContent = stats.lines;
+  document.getElementById('statErrors').textContent = stats.errors;
+  document.getElementById('statWarnings').textContent = stats.warnings;
+  document.getElementById('statEmails').textContent = stats.emails;
+  document.getElementById('statPatterns').textContent = stats.patterns;
+}
+ 
+/* ============== TABS ============== */
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tabcontent').forEach(c => c.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+  });
+});
+</script>
+ 
 </body>
 </html>
